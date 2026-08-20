@@ -142,3 +142,11 @@ tmp/
 pretrained_models/
 data/
 data
+
+# Checkpoints - ignore intermediate training saves
+checkpoints/hsgnav_ppo.pth
+checkpoints/hsgnav_ppo_v2.pth
+checkpoints/hsgnav_ppo_v3.pth
+checkpoints/multiscene/hsgnav_multiscene_e0_*.pth
+checkpoints/multiscene/hsgnav_multiscene_epoch1.pth
+checkpoints/multiscene/train_log.jsonl

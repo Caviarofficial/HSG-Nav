@@ -1,155 +1,198 @@
-# Object Goal Navigation using Goal-Oriented Semantic Exploration
-This is a PyTorch implementation of the NeurIPS-20 paper:
+# HSG-Nav: Escaping Geometric Traps in Object-Goal Navigation via Rescan-and-Displace Recovery
 
-[Object Goal Navigation using Goal-Oriented Semantic Exploration](https://arxiv.org/pdf/2007.00643.pdf)<br />
-Devendra Singh Chaplot, Dhiraj Gandhi, Abhinav Gupta, Ruslan Salakhutdinov<br />
-Carnegie Mellon University, Facebook AI Research
+This is the official implementation of:
 
-Winner of the [CVPR 2020 Habitat ObjectNav Challenge](https://aihabitat.org/challenge/2020/).
+> **HSG-Nav: Escaping Geometric Traps in Object-Goal Navigation via Rescan-and-Displace Recovery**  
+> Yuqiang Wu  
+> Engineering Applications of Artificial Intelligence (Under Review)
 
-Project Website: https://devendrachaplot.github.io/projects/semantic-exploration
+## Overview
 
-![example](./docs/example.gif)
+Modular object-goal navigation systems suffer from **geometric trapping**: agents oscillate in narrow passages or cluttered regions until timeout. HSG-Nav introduces a plug-in *rescan-and-displace* recovery module that:
 
-### Overview:
-The Goal-Oriented Semantic Exploration (SemExp) model consists of three modules: a Semantic Mapping Module, a Goal-Oriented Semantic Policy, and a deterministic Local Policy. 
-As shown below, the Semantic Mapping model builds a semantic map over time. The Goal-Oriented Semantic Policy selects a long-term goal based on the semantic
-map to reach the given object goal efficiently. A deterministic local policy based on analytical planners is used to take low-level navigation actions to reach the long-term goal.
+1. **Detects stalls** via displacement monitoring (< 2.5 cells / 25 steps)
+2. **Performs 360-degree panoramic rescan** to refresh spatial context
+3. **Selects escape direction** via confidence-cascading fusion of CLIP, scene-graph co-occurrence, and information gain
+4. **Displaces the agent** along an obstacle-safe direction
 
-![overview](./docs/overview.jpg)
+The module requires no retraining, adds <50 ms/step amortized latency, and transfers across backbone architectures.
 
-### This repository contains:
-- Episode train and test datasets for [Object Goal Navigation](https://arxiv.org/pdf/2007.00643.pdf) task for the Gibson dataset in the Habitat Simulator.
-- The code to train and evaluate the Semantic Exploration (SemExp) model on the Object Goal Navigation task.
-- Pretrained SemExp model.
+### Key Results
 
-## Installing Dependencies
-- We use earlier versions of [habitat-sim](https://github.com/facebookresearch/habitat-sim) and [habitat-lab](https://github.com/facebookresearch/habitat-lab) as specified below:
+- Recovery transforms SR from 14.7% to 44-56% (+30-41 pp) across 36 unseen HM3D scenes
+- Dual-condition evaluation reveals oracle stopping masks direction quality
+- Under heuristic stop: cascading outperforms random (+2.3 pp SPL, Wilcoxon p=0.004)
+- Confidence-cascading is the only strategy both safe under oracle and beneficial under heuristic stopping
+- Portable: +40-44 pp SR on both learned and frontier backbones
 
-Installing habitat-sim:
-```
-git clone https://github.com/facebookresearch/habitat-sim.git
-cd habitat-sim; git checkout tags/v0.1.5; 
-pip install -r requirements.txt; 
-python setup.py install --headless
-python setup.py install # (for Mac OS)
-```
+![Framework](./docs/overview.jpg)
 
-Installing habitat-lab:
-```
-git clone https://github.com/facebookresearch/habitat-lab.git
-cd habitat-lab; git checkout tags/v0.1.5; 
-pip install -e .
-```
-Check habitat installation by running `python examples/benchmark.py` in the habitat-lab folder.
+## Installation
 
-- Install [pytorch](https://pytorch.org/) according to your system configuration. The code is tested on pytorch v1.6.0 and cudatoolkit v10.2. If you are using conda:
-```
-conda install pytorch==1.6.0 torchvision==0.7.0 cudatoolkit=10.2 #(Linux with GPU)
-conda install pytorch==1.6.0 torchvision==0.7.0 -c pytorch #(Mac OS)
-```
+### Prerequisites
 
-- Install [detectron2](https://github.com/facebookresearch/detectron2/) according to your system configuration. If you are using conda:
-```
-python -m pip install detectron2 -f https://dl.fbaipublicfiles.com/detectron2/wheels/cu102/torch1.6/index.html #(Linux with GPU)
-CC=clang CXX=clang++ ARCHFLAGS="-arch x86_64" python -m pip install 'git+https://github.com/facebookresearch/detectron2.git' #(Mac OS)
-```
+- Python 3.8+
+- PyTorch 1.9+ with CUDA
+- Habitat-Sim 0.2.x
+- Habitat-Lab 0.2.x
 
-### Docker and Singularity images:
-We provide experimental [docker](https://www.docker.com/) and [singularity](https://sylabs.io/) images with all the dependencies installed, see [Docker Instructions](./docs/DOCKER_INSTRUCTIONS.md).
+### Setup
 
+```bash
+# Clone this repository
+git clone https://github.com/Caviarofficial/HSG-Nav.git
+cd HSG-Nav
 
-## Setup
-Clone the repository and install other requirements:
-```
-git clone https://github.com/devendrachaplot/Object-Goal-Navigation/
-cd Object-Goal-Navigation/;
+# Install dependencies
 pip install -r requirements.txt
+
+# Install Habitat (see https://github.com/facebookresearch/habitat-sim)
+conda install habitat-sim -c conda-forge -c aihabitat
+
+# Install CLIP
+pip install git+https://github.com/openai/CLIP.git
 ```
 
-### Downloading scene dataset
-- Download the Gibson dataset using the instructions here: https://github.com/facebookresearch/habitat-lab#scenes-datasets (download the 11GB file `gibson_habitat_trainval.zip`)
-- Move the Gibson scene dataset or create a symlink at `data/scene_datasets/gibson_semantic`. 
+### Dataset Setup
 
-### Downloading episode dataset
-- Download the episode dataset:
-```
-wget --no-check-certificate 'https://drive.google.com/uc?export=download&id=1tslnZAkH8m3V5nP8pbtBmaR2XEfr8Rau' -O objectnav_gibson_v1.1.zip
-```
-- Unzip the dataset into `data/datasets/objectnav/gibson/v1.1/`
+1. Download [HM3D](https://aihabitat.org/datasets/hm3d/) scene dataset
+2. Download HM3D ObjectNav episodes
+3. Organize as:
 
-### Setting up datasets
-The code requires the datasets in a `data` folder in the following format (same as habitat-lab):
 ```
-Object-Goal-Navigation/
+HSG-Nav/
   data/
     scene_datasets/
-      gibson_semantic/
-        Adrian.glb
-        Adrian.navmesh
-        ...
+      hm3d/
+        val/
+          00800-TEEsavR23oF/
+          ...
     datasets/
       objectnav/
-        gibson/
-          v1.1/
-            train/
+        hm3d/
+          v2/
             val/
-```
-
-
-### Test setup
-To verify that the data is setup correctly, run:
-```
-python test.py --agent random -n1 --num_eval_episodes 1 --auto_gpu_config 0
 ```
 
 ## Usage
 
-### Training:
-For training the SemExp model on the Object Goal Navigation task:
-```
-python main.py
-```
+### Training (Single-Scene)
 
-### Downloading pre-trained models
-```
-mkdir pretrained_models;
-wget --no-check-certificate 'https://drive.google.com/uc?export=download&id=171ZA7XNu5vi3XLpuKs8DuGGZrYyuSjL0' -O pretrained_models/sem_exp.pth
+```bash
+python main.py --exp_name hsgnav_single \
+    --train_scene 00800-TEEsavR23oF \
+    --num_training_frames 500000
 ```
 
-### For evaluation: 
-For evaluating the pre-trained model:
-```
-python main.py --split val --eval 1 --load pretrained_models/sem_exp.pth
-```
+### Training (Multi-Scene)
 
-For visualizing the agent observations and predicted semantic map, add `-v 1` as an argument to the above command.
-
-The pre-trained model should get 0.657 Success, 0.339 SPL and 1.474 DTG.
-
-For more detailed instructions, see [INSTRUCTIONS](./docs/INSTRUCTIONS.md).
-
-
-## Cite as
->Chaplot, D.S., Gandhi, D., Gupta, A. and Salakhutdinov, R., 2020. Object Goal Navigation using Goal-Oriented Semantic Exploration. In Neural Information Processing Systems (NeurIPS-20). ([PDF](https://arxiv.org/pdf/2007.00643.pdf))
-
-### Bibtex:
-```
-@inproceedings{chaplot2020object,
-  title={Object Goal Navigation using Goal-Oriented Semantic Exploration},
-  author={Chaplot, Devendra Singh and Gandhi, Dhiraj and
-            Gupta, Abhinav and Salakhutdinov, Ruslan},
-  booktitle={In Neural Information Processing Systems (NeurIPS)},
-  year={2020}
-  }
+```bash
+python train_hm3d.py --exp_name hsgnav_multi \
+    --num_scenes 12 \
+    --num_training_frames 2000000
 ```
 
-## Related Projects
-- This project builds on the [Active Neural SLAM](https://devendrachaplot.github.io/projects/Neural-SLAM) paper. The code and pretrained models for the Active Neural SLAM system are available at:
-https://github.com/devendrachaplot/Neural-SLAM.
-- The Semantic Mapping module is similar to the one used in [Semantic Curiosity](https://devendrachaplot.github.io/projects/SemanticCuriosity).
+### Evaluation
+
+```bash
+# With recovery (cascading fusion)
+python test.py --eval 1 \
+    --load checkpoints/hsgnav_ppo_v4.pth \
+    --recovery cascading \
+    --stuck_window 25 --stuck_threshold 2.5 \
+    --cascade_tau1 0.15 --cascade_tau2 0.15 \
+    --displacement_steps 8
+
+# With recovery (random direction baseline)
+python test.py --eval 1 \
+    --load checkpoints/hsgnav_ppo_v4.pth \
+    --recovery random
+
+# Without recovery (baseline)
+python test.py --eval 1 \
+    --load checkpoints/hsgnav_ppo_v4.pth \
+    --recovery none
+
+# Heuristic stop evaluation
+python test.py --eval 1 \
+    --load checkpoints/hsgnav_ppo_v4.pth \
+    --recovery cascading \
+    --stop_mode heuristic
+```
+
+### Key Arguments
+
+| Argument | Default | Description |
+|----------|---------|-------------|
+| `--recovery` | `cascading` | Recovery strategy: `none`, `random`, `cascading`, `rank`, `ig_only`, `clip_only`, `sg_only`, `linear` |
+| `--stuck_window` | `25` | Steps to monitor for stall detection |
+| `--stuck_threshold` | `2.5` | Displacement threshold (map cells) |
+| `--cascade_tau1` | `0.15` | CLIP confidence threshold |
+| `--cascade_tau2` | `0.15` | Scene-graph confidence threshold |
+| `--displacement_steps` | `8` | Forward steps during escape |
+| `--stop_mode` | `oracle` | Stop condition: `oracle` or `heuristic` |
+| `--max_recoveries` | `-1` | Max recoveries per episode (-1 = unlimited) |
+
+## Project Structure
+
+```
+HSG-Nav/
+├── main.py                 # Training entry point
+├── test.py                 # Evaluation entry point
+├── train_hm3d.py           # Multi-scene training
+├── model.py                # RL policy and semantic mapping networks
+├── semantic_mapping.py     # Semantic map construction
+├── candidate_generator.py  # Frontier/semantic candidate generation
+├── goal_selector.py        # Goal selection with recovery logic
+├── local_nav.py            # Local navigation policy
+├── arguments.py            # Command-line arguments
+├── constants.py            # Constants and hyperparameters
+├── agents/                 # Agent implementations
+├── algo/                   # PPO algorithm
+├── configs/                # Detectron2 configs for semantic segmentation
+├── envs/                   # Habitat environment wrappers
+├── utils/                  # Utility functions
+├── checkpoints/            # Pretrained model weights
+└── docs/                   # Documentation and figures
+```
+
+## Pretrained Models
+
+| Model | Description | SR (oracle) | Download |
+|-------|-------------|-------------|----------|
+| `hsgnav_ppo_v4.pth` | Single-scene (00800), best | 55.7% (random) | Included |
+| `hsgnav_multiscene_best.pth` | 12-scene, 2M steps | 24.9% (random) | Included |
+
+## Reproducibility
+
+All experiments use:
+- HM3D v0.2 val split (36 scenes)
+- ObjectNav episodes filtered to 5 categories (bed, chair, plant, toilet, tv_monitor)
+- Geodesic range: 1.5-6 m
+- Training scene: `00800-TEEsavR23oF`
+- CLIP backbone: ViT-B/32 (OpenAI)
+- Results are deterministic given checkpoint and episode set
+
+## Citation
+
+```bibtex
+@article{wu2026hsgnav,
+  title={HSG-Nav: Escaping Geometric Traps in Object-Goal Navigation via Rescan-and-Displace Recovery},
+  author={Wu, Yuqiang},
+  journal={Engineering Applications of Artificial Intelligence},
+  year={2026},
+  note={Under Review}
+}
+```
 
 ## Acknowledgements
-This repository uses [Habitat Lab](https://github.com/facebookresearch/habitat-lab) implementation for running the RL environment.
-The implementation of PPO is borrowed from [ikostrikov/pytorch-a2c-ppo-acktr-gail](https://github.com/ikostrikov/pytorch-a2c-ppo-acktr-gail/). 
-The Mask-RCNN implementation is based on the [detectron2](https://github.com/facebookresearch/detectron2/) repository. We would also like to thank Shubham Tulsiani and Saurabh Gupta for their help in implementing some parts of the code.
+
+This project builds upon:
+- [SemExp](https://github.com/devendrachaplot/Object-Goal-Navigation) (Chaplot et al., NeurIPS 2020) for the base navigation pipeline
+- [Habitat](https://github.com/facebookresearch/habitat-sim) for the simulation environment
+- [CLIP](https://github.com/openai/CLIP) (OpenAI) for vision-language features
+- [Detectron2](https://github.com/facebookresearch/detectron2/) for semantic segmentation
+
+## License
+
+This project is released under the MIT License. See [LICENSE](./LICENSE) for details.
